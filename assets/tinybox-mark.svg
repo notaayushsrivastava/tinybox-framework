@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="tb-frame" x1="12" y1="12" x2="116" y2="116" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00E599" />
+      <stop offset="55%" stop-color="#00E599" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#242628" />
+    </linearGradient>
+    <radialGradient id="tb-glow" cx="50%" cy="46%" r="52%">
+      <stop offset="0%" stop-color="#00E599" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#0C0D0D" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#0C0D0D" stroke="url(#tb-frame)" stroke-width="4" />
+  <rect x="8" y="8" width="112" height="112" rx="24" fill="url(#tb-glow)" />
+  <!-- Isometric micro-container cube -->
+  <path d="M64 28L96 46.5V83.5L64 102L32 83.5V46.5L64 28Z" fill="#00E599" fill-opacity="0.14" stroke="#00E599" stroke-width="4.5" stroke-linejoin="round" />
+  <path d="M64 28V65M64 65V102M32 46.5L64 65L96 46.5" stroke="#00E599" stroke-width="4" stroke-linejoin="round" />
+  <!-- Inner core facet -->
+  <path d="M64 47L80 56V74L64 83L48 74V56L64 47Z" fill="#00E599" fill-opacity="0.25" />
+  <!-- Amber +6h timer spark -->
+  <circle cx="96" cy="46.5" r="5" fill="#FBBF24" />
+</svg>
