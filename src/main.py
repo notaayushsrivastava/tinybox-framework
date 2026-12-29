@@ -38,6 +38,7 @@ from updater import (
     get_updater_health_fields,
     periodic_update_loop,
 )
+from easter_egg import create_easter_egg_router
 from host_guard import (
     CONTROL_PLANE_URL,
     EXPECTED_HOSTNAME,
@@ -383,6 +384,7 @@ def health_check():
     }
 
 
+app.include_router(create_easter_egg_router())
 app.include_router(
     create_updater_router(
         verify_api_key=verify_api_key,

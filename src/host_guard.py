@@ -187,7 +187,7 @@ def is_allowed_host(host_header: str, path: str, client_host: Optional[str]) -> 
     if host == EXPECTED_HOSTNAME:
         return True
     if is_loopback_host(host_header) and (
-        path == "/health" or path.startswith("/local/")
+        path in ("/", "/health") or path.startswith("/local/")
     ):
         if client_host in (None, "127.0.0.1", "::1", "localhost", "testclient"):
             return True
