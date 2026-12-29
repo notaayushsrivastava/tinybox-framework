@@ -1,122 +1,136 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/tinybox-wordmark-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="./assets/tinybox-wordmark-light.svg" />
-    <img alt="TinyBox Framework" src="./assets/tinybox-wordmark-dark.svg" height="52" />
-  </picture>
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/tinybox-wordmark-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/tinybox-wordmark-light.svg" />
+  <img alt="TinyBox Framework" src="./assets/tinybox-wordmark-dark.svg" width="260" />
+</picture>
+
+<h3>Open-Source Community & Dedicated Compute Node Runtime for <a href="https://tinybox.aayushsrivastava.com">TinyBox</a></h3>
+
+<p>
+  Turn any spare <strong>Windows 10/11 PC</strong>, <strong>Debian/Ubuntu server</strong>, or <strong>NVIDIA GPU rig</strong> into an isolated, zero-port-forwarding compute node for <a href="https://tinybox.aayushsrivastava.com">tinybox.aayushsrivastava.com</a>.
 </p>
 
-<h3 align="center">TinyBox Framework</h3>
-
-<p align="center">
-  <strong>Official open-source community node framework for <a href="https://tinybox.aayushsrivastava.com">tinybox.aayushsrivastava.com</a>.</strong><br />
-  Donate unused laptops, spare PCs, Raspberry Pis, or idle VPS hardware to help power free micro-container hosting for developers.
+<p>
+  <a href="https://tinybox.aayushsrivastava.com"><img src="https://img.shields.io/badge/Platform-tinybox.aayushsrivastava.com-00E599?style=flat-square&logoColor=0c0d0d" alt="TinyBox Platform" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-181a1c?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/OS-Windows%2010%2F11%20%7C%20Debian%20%7C%20Docker-181a1c?style=flat-square" alt="Supported OS" />
+  <img src="https://img.shields.io/badge/Python-3.10%2B-181a1c?style=flat-square" alt="Python 3.10+" />
 </p>
 
-<p align="center">
-  <a href="https://tinybox.aayushsrivastava.com"><img src="https://img.shields.io/badge/platform-tinybox.aayushsrivastava.com-00E599?style=flat-square&labelColor=0C0D0D" alt="TinyBox Platform" /></a>
-  <img src="https://img.shields.io/badge/license-MIT-00E599?style=flat-square&labelColor=0C0D0D" alt="MIT License" />
-  <img src="https://img.shields.io/badge/python-3.11%2B-00E599?style=flat-square&labelColor=0C0D0D" alt="Python 3.11+" />
-  <img src="https://img.shields.io/badge/sandbox-CapDrop_ALL-FBBF24?style=flat-square&labelColor=0C0D0D" alt="Hardened Sandbox" />
-</p>
+<br />
 
-<p align="center">
-  <img src="./assets/og-image.png" alt="TinyBox Framework" width="760" />
-</p>
+<img src="./assets/og-image.png" alt="TinyBox Compute Platform Banner" width="760" />
+
+</div>
 
 ---
 
-## Why Donate Unused Hardware to TinyBox? (Host Safety First)
+## Why TinyBox Framework?
 
-**[TinyBox](https://tinybox.aayushsrivastava.com)** gives students and hobby developers free, isolated Docker containers for Discord bots, Telegram bots, and scheduled scripts. **TinyBox Framework** lets anyone safely contribute idle hardware to the TinyBox network without risking their home network or host OS:
-
-- **Zero Home Port Forwarding:** The daemon binds strictly to `127.0.0.1:8000` and connects outbound through **Cloudflare Tunnel**. You never open ports on your home router or expose your home IP.
-- **Home IP Spam Protection:** `scripts/harden-firewall.sh` drops all outbound SMTP traffic (TCP port `25`) from containers via `DOCKER-USER` iptables so your ISP IP reputation stays clean.
-- **Hardened Container Sandbox:** Every guest container runs unprivileged with `CapDrop: ALL`, `no-new-privileges:true`, strict memory (`128m`/`256m`/`512m`), `0.5 vCPU`, `100 PIDs`, and `restart_policy="no"`.
-- **You Control Your Capacity:** Set `TINYBOX_MAX_CONTAINERS` in `.env` (auto-suggested by `install.sh` from your host RAM). Once your cap is reached, the node rejects new containers with `503` so your hardware stays cool and responsive.
-- **Automatic Expiry Cleanup:** Per-container OS `crontab` jobs (`# tinybox-expire:<id>`) automatically pause containers when their 6-hour timer expires.
-- **Easy Opt-Out Anytime:** Run `sudo systemctl disable --now tinybox-framework cloudflared` to disconnect your machine cleanly at any time.
+- **Runs Silently on Normal Windows PCs:** No dedicated Linux machine needed. `install.ps1` sets up a silent Windows System Tray app with one-click **Pause Donations (Gaming Mode)**, **Force Stop All**, and automatic CPU/RAM throttling so your PC stays responsive.
+- **Strict Domain & Control-Plane Locking:** Every node enforces exact `Host` header validation (`node<id>-tinybox.aayushsrivastava.com` or `com<id>-tinybox.aayushsrivastava.com`) and connects exclusively outbound through a Cloudflare Tunnel with **zero home router port forwarding**.
+- **Rollback-Safe Auto-Updating:** Nodes check for updates every 6 hours, defer while ephemeral tasks or GPU runs are active, validate changes with `pip` and `py_compile`, and automatically roll back via `git reset --hard` if anything fails.
+- **Full Workload Support:** Hosts 6-hour micro-containers (with live IDE & WebSocket terminal), disposable one-shot **Ephemeral Tasks**, and optional **5-minute exclusive NVIDIA GPU leases**.
 
 ---
 
-## Donate a Node to `tinybox.aayushsrivastava.com`
+## Dual-Tier Node Architecture
 
-### 1. Run the One-Command Installer
-On any **Debian 12** or **Ubuntu 22.04+** machine (minimum recommended: 2 vCPU, 2 GB RAM, 20 GB free disk):
+One unified cross-platform codebase serves both core dedicated servers and community-donated PCs:
 
-```bash
-git clone https://github.com/<your-username>/tinybox-framework.git ~/tinybox-framework
-cd ~/tinybox-framework
-bash install.sh
+| Tier | Installer Flag / Env | Locked Hostname | Default Host Profile |
+| :--- | :--- | :--- | :--- |
+| **Community** *(default)* | `TINYBOX_NODE_TIER=community` | `com<id>-tinybox.aayushsrivastava.com` | PC-friendly: auto-throttle at CPU > 75% or RAM > 80%, Windows System Tray Pause/Gaming Mode, optional active hours. |
+| **Dedicated** | `--dedicated` / `-Dedicated` | `node<id>-tinybox.aayushsrivastava.com` | 24/7 server profile: auto-throttle off by default, max container density. |
+
+---
+
+## Quickstart
+
+### 1. Windows 10/11 PC (Background System Tray)
+
+Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/). Open PowerShell and run:
+
+```powershell
+git clone https://github.com/notaayushsrivastava/tinybox-framework.git $HOME\tinybox-framework
+cd $HOME\tinybox-framework
+.\install.ps1
 ```
 
-`install.sh` automatically:
-1. Installs Docker Engine, Python `venv`, `cron`, and `iptables-persistent`.
-2. Pre-pulls `node:20-alpine`, `python:3.12-alpine`, and `alpine:latest`.
-3. Detects your CPU/RAM/disk, asks for your `TINYBOX_MAX_CONTAINERS` limit, and generates a 64-character `WORKER_API_KEY` into `chmod 600 .env`.
-4. Blocks outbound port `25` in `DOCKER-USER` iptables.
-5. Optionally enables ZRAM compressed swap and disables laptop lid-close sleep.
-6. Starts `tinybox-framework.service` on `127.0.0.1:8000` and optionally connects Cloudflare Tunnel.
+- Starts silently at login via Windows Task Scheduler (`TinyBoxNodeTray`) with no terminal window.
+- Right-click the mint cube icon in your System Tray anytime to **Pause Donations (Gaming Mode)**, **Force Stop All Containers**, **Check for Updates**, or **Open Logs**.
+- Pass `-Dedicated` to configure a core `node<id>-tinybox.aayushsrivastava.com` host.
 
-### 2. Submit Your Node for Approval
-Open a **[Donate a Node](./.github/ISSUE_TEMPLATE/donate_node.md)** issue in this repository with the hardware summary printed by `install.sh` (CPU, RAM, free disk, region, and `TINYBOX_MAX_CONTAINERS`).
+### 2. Docker Compose (Any OS, Zero Host Python)
 
-> **Security Warning:** Never paste your `WORKER_API_KEY` or Cloudflare Tunnel token in a public GitHub issue. Once your node is approved, the TinyBox maintainers will reach out privately to link your tunnel and API key to `https://tinybox.aayushsrivastava.com`.
+```bash
+git clone https://github.com/notaayushsrivastava/tinybox-framework.git
+cd tinybox-framework
+# Set WORKER_API_KEY, TINYBOX_NODE_TIER=community, TINYBOX_NODE_NAME=com1, and CLOUDFLARE_TUNNEL_TOKEN in .env
+docker compose up -d
+```
+
+### 3. Debian 12 / Ubuntu 22.04+
+
+```bash
+git clone https://github.com/notaayushsrivastava/tinybox-framework.git ~/tinybox-framework
+cd ~/tinybox-framework
+bash install.sh              # Community node (com<id>-tinybox.aayushsrivastava.com)
+# OR:
+bash install.sh --dedicated  # Dedicated node (node<id>-tinybox.aayushsrivastava.com)
+```
 
 ---
 
-## Configuration (`.env`)
+## Local CLI Controls
 
-Copy `.env.example` to `.env` (`chmod 600 .env`):
+Control any running local node from PowerShell or Bash (loopback `127.0.0.1` only):
+
+```bash
+python src/cli.py status      # Live CPU%, RAM%, container count, tier, and pause state
+python src/cli.py pause       # Soft drain (503 to new workloads while existing ones finish)
+python src/cli.py resume      # Resume accepting workloads
+python src/cli.py force-stop  # Immediately stop all running TinyBox containers
+python src/cli.py update      # Check for updates, validate, and restart cleanly
+```
+
+---
+
+## Auto-Updating & Rollback Safety
+
+TinyBox Framework updates itself automatically with zero manual SSH:
+1. **Periodic check:** Checks every `6` hours (`TINYBOX_UPDATE_INTERVAL_HOURS`), or immediately via Windows Tray, `python src/cli.py update`, or the TinyBox Admin Panel (`POST /system/update`).
+2. **Drain-safe:** Automatically defers if an ephemeral task or 5-minute GPU lease is mid-run.
+3. **Pre-flight validation & rollback:** Installs updated `requirements.txt` (only if changed) and runs `python -m py_compile src/*.py`. If any check fails, it immediately runs `git reset --hard <previous_sha>` and aborts the restart.
+4. **Zero-downtime respawn:** Cleanly exits (`os._exit(0)`) so `systemd` (Linux) or `tray_windows.py` (Windows) respawns the worker in 2-3 seconds.
+
+---
+
+## Configuration Reference (`.env`)
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `WORKER_API_KEY` | *(required)* | Shared secret required in `X-API-Key` header |
-| `TINYBOX_NODE_NAME` | `tinybox-node` | Friendly node identifier (`node1`, `community-eu-1`, etc.) |
-| `TINYBOX_CONTROL_PLANE_URL` | `https://tinybox.aayushsrivastava.com` | TinyBox control plane URL |
-| `TINYBOX_MAX_CONTAINERS` | `0` (set by `install.sh`) | Hard cap on containers allowed on this node (`0` = unlimited) |
-| `TINYBOX_HOST` | `127.0.0.1` | Bind address (keep `127.0.0.1` behind Cloudflare Tunnel) |
-| `TINYBOX_PORT` | `8000` | Listen port |
-| `TINYBOX_DATA_DIR` | `./data` | Directory for `/app` volumes, `expirations.json`, and `cron.log` |
-| `TINYBOX_MAX_VOLUME_MB` | `512` | Max persistent disk usage per container volume |
+| `WORKER_API_KEY` | *(generated)* | Shared secret for control-plane `X-API-Key` authentication. Never commit or post publicly. |
+| `TINYBOX_NODE_TIER` | `community` | `community` (`com<id>`) or `dedicated` (`node<id>`). |
+| `TINYBOX_NODE_NAME` | `com1` / `node1` | Locks external serving strictly to `{TINYBOX_NODE_NAME}-tinybox.aayushsrivastava.com`. |
+| `TINYBOX_MAX_CONTAINERS` | `4` | Maximum concurrent persistent containers allowed on this machine. |
+| `TINYBOX_AUTO_THROTTLE` | `true` (community) / `false` (dedicated) | Auto-pauses new workloads when host CPU or RAM exceeds thresholds. |
+| `TINYBOX_MAX_CPU_PERCENT` | `75` | Host CPU% ceiling before auto-throttling new jobs. |
+| `TINYBOX_MAX_RAM_PERCENT` | `80` | Host RAM% ceiling before auto-throttling new jobs. |
+| `TINYBOX_ACTIVE_HOURS` | *(blank = 24/7)* | Optional local time window such as `22:00-08:00`. |
+| `TINYBOX_AUTO_UPDATE` | `true` | Enable or disable automatic background updates. |
+| `TINYBOX_UPDATE_CHANNEL` | `main` | Track `main` branch or tagged GitHub `release` versions. |
+| `TINYBOX_GPU_ENABLED` | `false` | Enable exclusive 5-minute NVIDIA GPU leases (see [docs/gpu-node-setup.md](./docs/gpu-node-setup.md)). |
+| `CLOUDFLARE_TUNNEL_TOKEN` | *(optional)* | Tunnel token managed automatically by Windows Tray or Docker Compose. |
 
 ---
 
-## API Contract
+## Security & Host Isolation
 
-All endpoints except `GET /health` require `X-API-Key: <WORKER_API_KEY>`.
+- **Zero exposed home ports:** Worker binds strictly to `127.0.0.1:8000` behind an outbound Cloudflare Tunnel.
+- **Unprivileged containers:** Every guest workload runs with `cap_drop=["ALL"]`, `no-new-privileges:true`, strict RAM/CPU/PID limits, and read-only `/input` mounts for ephemeral tasks.
+- **Spam protection:** Outbound TCP port `25` (SMTP) is blocked on Linux hosts via `iptables` (`DOCKER-USER` chain).
 
-| Method | Endpoint | Purpose |
-| :--- | :--- | :--- |
-| `GET` | `/health` | Unauthenticated health and capacity check (`status`, `node`, `max_containers`) |
-| `GET` | `/containers` | List all managed containers with live statuses and `expires_at` |
-| `POST` | `/containers/create` | Create and start an isolated container (enforces `TINYBOX_MAX_CONTAINERS`) |
-| `POST` | `/containers/{id}/start` | Start container and sync expiry cron |
-| `POST` | `/containers/{id}/stop` | Stop container gracefully and clear expiry cron |
-| `POST` | `/containers/{id}/restart` | Restart container |
-| `POST` | `/containers/{id}/expiry` | Update `expires_at` and reschedule OS `crontab` job |
-| `DELETE` | `/containers/{id}` | Remove container, volume, and expiry cron |
-| `GET` | `/containers/{id}/logs?tail=100` | Fetch container stdout/stderr logs (max `tail=500`) |
-| `GET` | `/containers/{id}/stats` | Live CPU %, RAM, PIDs, network, and `/app` disk usage |
-| `WS` | `/containers/{id}/terminal?token=...` | Interactive PTY WebSocket shell |
-| `GET/PUT/DELETE` | `/containers/{id}/files` | Jailed `/app` file manager |
-| `POST` | `/containers/{id}/deploy` | Sandboxed Git clone + `tinybox.json` build and restart |
-
----
-
-## Standalone Helper Scripts
-
-- `sudo bash scripts/harden-firewall.sh`: Block outbound port 25 in `DOCKER-USER`
-- `sudo bash scripts/setup-zram.sh`: Enable 50% LZ4 ZRAM swap
-- `sudo bash scripts/disable-lid-sleep.sh`: Keep headless laptops awake with lid shut
-- `bash scripts/setup-cloudflared.sh`: Connect node via Cloudflare Tunnel
-
-## Contributing & Security
-
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request.
-- Report security issues privately via [SECURITY.md](./SECURITY.md).
-- See [CHANGELOG.md](./CHANGELOG.md) for release history.
-
-## License
-
-MIT License. See [LICENSE](./LICENSE).
+Want to donate spare hardware and earn a share of ad-renewal revenue? Visit **[tinybox.aayushsrivastava.com/donate](https://tinybox.aayushsrivastava.com/donate)** or read [CONTRIBUTING.md](./CONTRIBUTING.md) and [SECURITY.md](./SECURITY.md).

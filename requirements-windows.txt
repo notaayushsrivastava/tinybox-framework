@@ -1,0 +1,3 @@
+# Optional Windows System Tray dependencies (installed automatically by install.ps1)
+pystray>=0.19.5
+Pillow>=10.4.0

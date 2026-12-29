@@ -7,7 +7,15 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUN_USER="${SUDO_USER:-$USER}"
-NODE_NAME_DEFAULT="$(hostname -s)"
+NODE_TIER="community"
+NODE_PREFIX="com"
+for arg in "$@"; do
+  if [[ "$arg" == "--dedicated" ]]; then
+    NODE_TIER="dedicated"
+    NODE_PREFIX="node"
+  fi
+done
+NODE_NAME_DEFAULT="${NODE_PREFIX}1"
 
 # Detect host hardware specs to suggest a safe donor container cap
 CPU_CORES="$(nproc 2>/dev/null || echo 2)"
@@ -41,7 +49,7 @@ printf "   Detected hardware: %s vCPU / %s GB RAM / %s GB free disk\n\n" \
 printf "${MINT}[1/7]${RESET} Installing system prerequisites...\n"
 sudo apt-get update -qq
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-  python3 python3-venv python3-pip curl ca-certificates git cron iptables iptables-persistent
+  python3 python3-venv python3-pip curl ca-certificates git iptables iptables-persistent
 
 # 2. Docker Engine
 if ! command -v docker >/dev/null 2>&1; then
@@ -67,20 +75,27 @@ python3 -m venv "${SCRIPT_DIR}/venv"
 chmod +x "${SCRIPT_DIR}/src/expire_container.py"
 
 # 5. Generate .env if missing
-printf "${MINT}[5/7]${RESET} Configuring .env...\n"
+printf "${MINT}[5/7]${RESET} Configuring .env (tier: %s)...\n" "${NODE_TIER}"
 if [[ ! -f "${SCRIPT_DIR}/.env" ]]; then
-  read -r -p "Node name [${NODE_NAME_DEFAULT}]: " INPUT_NODE_NAME
+  read -r -p "Node name (${NODE_PREFIX}<id>) [${NODE_NAME_DEFAULT}]: " INPUT_NODE_NAME
   NODE_NAME="${INPUT_NODE_NAME:-$NODE_NAME_DEFAULT}"
+  if [[ "${NODE_NAME}" != "${NODE_PREFIX}"* ]]; then
+    NODE_NAME="${NODE_PREFIX}${NODE_NAME}"
+  fi
 
   read -r -p "Max containers to donate on this machine [${SUGGESTED_MAX}]: " INPUT_MAX_CONTAINERS
   MAX_CONTAINERS="${INPUT_MAX_CONTAINERS:-$SUGGESTED_MAX}"
   GENERATED_KEY="$(openssl rand -hex 32)"
+  AUTO_THROTTLE="$( [[ "${NODE_TIER}" == "dedicated" ]] && echo "false" || echo "true" )"
 
   cat <<EOF > "${SCRIPT_DIR}/.env"
 WORKER_API_KEY=${GENERATED_KEY}
+TINYBOX_NODE_TIER=${NODE_TIER}
 TINYBOX_NODE_NAME=${NODE_NAME}
-TINYBOX_CONTROL_PLANE_URL=https://tinybox.aayushsrivastava.com
 TINYBOX_MAX_CONTAINERS=${MAX_CONTAINERS}
+TINYBOX_AUTO_THROTTLE=${AUTO_THROTTLE}
+TINYBOX_MAX_CPU_PERCENT=75
+TINYBOX_MAX_RAM_PERCENT=80
 TINYBOX_HOST=127.0.0.1
 TINYBOX_PORT=8000
 TINYBOX_DATA_DIR=${SCRIPT_DIR}/data
@@ -88,6 +103,7 @@ TINYBOX_MAX_VOLUME_MB=512
 EOF
   chmod 600 "${SCRIPT_DIR}/.env"
   printf "   Created %s/.env (chmod 600).\n" "${SCRIPT_DIR}"
+  printf "   Expected hostname: https://%s-tinybox.aayushsrivastava.com\n" "${NODE_NAME}"
 else
   printf "   Using existing %s/.env.\n" "${SCRIPT_DIR}"
   NODE_NAME="$(grep -E '^TINYBOX_NODE_NAME=' "${SCRIPT_DIR}/.env" | cut -d= -f2- || echo "${NODE_NAME_DEFAULT}")"

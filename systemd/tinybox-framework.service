@@ -8,8 +8,10 @@ Type=simple
 User=__TINYBOX_USER__
 Group=docker
 WorkingDirectory=__TINYBOX_DIR__/src
+Environment=TINYBOX_HOST=127.0.0.1
+Environment=TINYBOX_PORT=8000
 EnvironmentFile=__TINYBOX_DIR__/.env
-ExecStart=__TINYBOX_DIR__/venv/bin/uvicorn main:app --host ${TINYBOX_HOST:-127.0.0.1} --port ${TINYBOX_PORT:-8000}
+ExecStart=__TINYBOX_DIR__/venv/bin/uvicorn main:app --host ${TINYBOX_HOST} --port ${TINYBOX_PORT}
 Restart=always
 RestartSec=3
 NoNewPrivileges=true

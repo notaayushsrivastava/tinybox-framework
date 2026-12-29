@@ -1,7 +1,7 @@
 import asyncio
 import base64
+from contextlib import asynccontextmanager
 import datetime
-import fcntl
 import hashlib
 import hmac
 import json
@@ -31,14 +31,28 @@ from fastapi import (
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="TinyBox Framework", version="1.0.0")
-
-# Configuration (100% portable via env vars)
-API_KEY = os.getenv("WORKER_API_KEY", "")
-NODE_NAME = os.getenv("TINYBOX_NODE_NAME", "tinybox-node")
-CONTROL_PLANE_URL = os.getenv(
-    "TINYBOX_CONTROL_PLANE_URL", "https://tinybox.aayushsrivastava.com"
+from gpu_leases import create_gpu_router, get_gpu_health_fields, gpu_lock
+from ephemeral_tasks import active_tasks, create_ephemeral_tasks_router
+from updater import (
+    create_updater_router,
+    get_updater_health_fields,
+    periodic_update_loop,
 )
+from host_guard import (
+    CONTROL_PLANE_URL,
+    EXPECTED_HOSTNAME,
+    NODE_NAME,
+    NODE_TIER,
+    TinyBoxHostLockMiddleware,
+    check_can_accept_workload,
+    create_local_control_router,
+    get_host_metrics,
+    init_host_state,
+    is_paused,
+)
+
+# Configuration (100% portable across Windows, macOS, and Linux)
+API_KEY = os.getenv("WORKER_API_KEY", "")
 MAX_CONTAINERS = max(0, int(os.getenv("TINYBOX_MAX_CONTAINERS", "0")))
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
@@ -46,13 +60,10 @@ DATA_DIR = Path(
     os.getenv("TINYBOX_DATA_DIR", str(Path(__file__).resolve().parent.parent / "data"))
 )
 DATA_DIR.mkdir(parents=True, exist_ok=True)
+init_host_state(DATA_DIR)
 VOLUMES_ROOT = DATA_DIR / "volumes"
 VOLUMES_ROOT.mkdir(parents=True, exist_ok=True)
 EXPIRATIONS_FILE = DATA_DIR / "expirations.json"
-EXPIRATIONS_LOCK_FILE = DATA_DIR / ".expirations.lock"
-EXPIRE_SCRIPT = Path(__file__).resolve().parent / "expire_container.py"
-VENV_PYTHON = Path(sys.executable)
-CRON_LOG = DATA_DIR / "cron.log"
 CRON_LOCK = threading.Lock()
 MAX_VOLUME_BYTES = int(os.getenv("TINYBOX_MAX_VOLUME_MB", "512")) * 1024 * 1024
 MAX_FILE_BYTES = 1 * 1024 * 1024  # 1 MB per text file read/write cap
@@ -69,7 +80,9 @@ def _read_ledger_unlocked() -> Dict[str, str]:
 
 def _write_ledger_unlocked(ledger: Dict[str, str]) -> None:
     EXPIRATIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    EXPIRATIONS_FILE.write_text(json.dumps(ledger, indent=2), encoding="utf-8")
+    tmp = EXPIRATIONS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(ledger, indent=2), encoding="utf-8")
+    os.replace(tmp, EXPIRATIONS_FILE)
 
 
 def get_all_expirations() -> Dict[str, str]:
@@ -90,68 +103,82 @@ def _parse_iso_utc(expires_at: Optional[str], default_hours: int = 6) -> datetim
 
 
 def schedule_expiry_cron(container_id: str, expires_at: Optional[str] = None) -> str:
-    """Persists expires_at and upserts a per-container `# tinybox-expire:<id>` OS crontab job."""
+    """Cross-platform expiry scheduling persisted atomically in expirations.json."""
     dt_utc = _parse_iso_utc(expires_at, default_hours=6)
     iso_str = dt_utc.isoformat().replace("+00:00", "Z")
-    dt_local = dt_utc.astimezone()
-    cron_expr = f"{dt_local.minute} {dt_local.hour} {dt_local.day} {dt_local.month} *"
-    tag = f"# tinybox-expire:{container_id}"
-    cron_line = f"{cron_expr} TINYBOX_DATA_DIR={DATA_DIR} {VENV_PYTHON} {EXPIRE_SCRIPT} {container_id} >> {CRON_LOG} 2>&1 {tag}"
-
     with CRON_LOCK:
-        EXPIRATIONS_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with open(EXPIRATIONS_LOCK_FILE, "w") as lf:
-            fcntl.flock(lf, fcntl.LOCK_EX)
-            ledger = _read_ledger_unlocked()
-            ledger[container_id] = iso_str
-            _write_ledger_unlocked(ledger)
-
-            proc = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
-            lines = proc.stdout.splitlines() if proc.returncode == 0 else []
-            filtered = [line for line in lines if tag not in line]
-            filtered.append(cron_line)
-            new_tab = "\n".join(filtered) + "\n"
-            subprocess.run(["crontab", "-"], input=new_tab, text=True, check=False)
-
+        ledger = _read_ledger_unlocked()
+        ledger[container_id] = iso_str
+        _write_ledger_unlocked(ledger)
     return iso_str
 
 
 def remove_expiry_cron(container_id: str, clear_ledger: bool = False) -> None:
-    """Removes `# tinybox-expire:<id>` from OS crontab (and optionally from expirations.json)."""
-    tag = f"# tinybox-expire:{container_id}"
+    """Removes a container entry from expirations.json when requested."""
+    if not clear_ledger:
+        return
     with CRON_LOCK:
-        EXPIRATIONS_LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with open(EXPIRATIONS_LOCK_FILE, "w") as lf:
-            fcntl.flock(lf, fcntl.LOCK_EX)
-            if clear_ledger:
-                ledger = _read_ledger_unlocked()
-                if container_id in ledger:
-                    ledger.pop(container_id, None)
-                    _write_ledger_unlocked(ledger)
-
-            proc = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
-            lines = proc.stdout.splitlines() if proc.returncode == 0 else []
-            filtered = [line for line in lines if tag not in line]
-            new_tab = ("\n".join(filtered) + "\n") if filtered else ""
-            subprocess.run(["crontab", "-"], input=new_tab, text=True, check=False)
+        ledger = _read_ledger_unlocked()
+        if container_id in ledger:
+            ledger.pop(container_id, None)
+            _write_ledger_unlocked(ledger)
 
 
 def migrate_expiry_cron(old_id: str, new_id: str, is_running: bool) -> Optional[str]:
-    """Migrates persisted expires_at and cron schedule when a container is recreated."""
-    ledger = get_all_expirations()
-    existing = ledger.get(old_id)
-    remove_expiry_cron(old_id, clear_ledger=True)
-    if existing and is_running:
-        return schedule_expiry_cron(new_id, existing)
-    if existing:
-        with CRON_LOCK:
-            with open(EXPIRATIONS_LOCK_FILE, "w") as lf:
-                fcntl.flock(lf, fcntl.LOCK_EX)
-                cur = _read_ledger_unlocked()
-                cur[new_id] = existing
-                _write_ledger_unlocked(cur)
-        return existing
+    """Migrates persisted expires_at when a container is recreated."""
+    with CRON_LOCK:
+        ledger = _read_ledger_unlocked()
+        existing = ledger.pop(old_id, None)
+        if existing:
+            ledger[new_id] = existing
+            _write_ledger_unlocked(ledger)
+            return existing
+        _write_ledger_unlocked(ledger)
     return None
+
+
+def _reap_expired_containers_sync() -> None:
+    """Stops any running managed container whose expires_at in expirations.json has passed."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ledger = get_all_expirations()
+    if not ledger:
+        return
+    for cid, iso_val in list(ledger.items()):
+        try:
+            exp = _parse_iso_utc(iso_val, default_hours=0)
+            if exp <= now:
+                c = client.containers.get(cid)
+                if c.labels.get("managed-by") == "vps-worker" and c.status == "running":
+                    c.stop(timeout=5)
+        except NotFound:
+            remove_expiry_cron(cid, clear_ledger=True)
+        except Exception:
+            pass
+
+
+async def _expiry_watchdog_loop() -> None:
+    while True:
+        await asyncio.to_thread(_reap_expired_containers_sync)
+        await asyncio.sleep(30)
+
+
+def _is_short_job_busy() -> bool:
+    return bool(active_tasks) or gpu_lock.locked()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    expiry_task = asyncio.create_task(_expiry_watchdog_loop())
+    update_task = asyncio.create_task(periodic_update_loop(_is_short_job_busy))
+    try:
+        yield
+    finally:
+        expiry_task.cancel()
+        update_task.cancel()
+
+
+app = FastAPI(title="TinyBox Framework", version="2.0.0", lifespan=lifespan)
+app.add_middleware(TinyBoxHostLockMiddleware)
 
 
 def verify_api_key(key: Optional[str] = Security(api_key_header)) -> str:
@@ -311,15 +338,87 @@ class DeployRequest(BaseModel):
     env_overrides: Optional[Dict[str, str]] = None
 
 
+def _count_running_managed() -> int:
+    try:
+        return len(
+            client.containers.list(
+                filters={"label": "managed-by=vps-worker", "status": "running"}
+            )
+        )
+    except Exception:
+        return 0
+
+
+def _force_stop_all_managed() -> int:
+    stopped = 0
+    try:
+        for c in client.containers.list(filters={"label": "managed-by=vps-worker"}):
+            try:
+                c.stop(timeout=3)
+                stopped += 1
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return stopped
+
+
 @app.get("/health")
 def health_check():
     """Unauthenticated health endpoint for Cloudflare/uptime checks."""
+    can_accept, pause_reason = check_can_accept_workload()
     return {
         "status": "ok",
         "node": NODE_NAME,
+        "node_tier": NODE_TIER,
+        "expected_hostname": EXPECTED_HOSTNAME,
         "control_plane": CONTROL_PLANE_URL,
         "max_containers": MAX_CONTAINERS or None,
+        "paused": is_paused(),
+        "accepting_workloads": can_accept,
+        "pause_reason": pause_reason,
+        **get_host_metrics(),
+        **get_gpu_health_fields(),
+        **get_updater_health_fields(),
     }
+
+
+app.include_router(
+    create_updater_router(
+        verify_api_key=verify_api_key,
+        is_busy_fn=_is_short_job_busy,
+    )
+)
+
+
+app.include_router(
+    create_local_control_router(
+        get_container_count=_count_running_managed,
+        force_stop_all_fn=_force_stop_all_managed,
+    )
+)
+
+
+app.include_router(
+    create_gpu_router(
+        docker_client=client,
+        verify_api_key=verify_api_key,
+        data_dir=DATA_DIR,
+        node_name=NODE_NAME,
+        control_plane_url=CONTROL_PLANE_URL,
+        api_key=API_KEY,
+    )
+)
+app.include_router(
+    create_ephemeral_tasks_router(
+        docker_client=client,
+        verify_api_key=verify_api_key,
+        data_dir=DATA_DIR,
+        node_name=NODE_NAME,
+        control_plane_url=CONTROL_PLANE_URL,
+        api_key=API_KEY,
+    )
+)
 
 
 @app.get("/containers", dependencies=[Depends(verify_api_key)])
@@ -342,6 +441,14 @@ def list_containers():
 @app.post("/containers/create", dependencies=[Depends(verify_api_key)], status_code=201)
 def create_container(req: ContainerCreateRequest):
     """Create and start a resource-capped micro-VPS container with persistent /app volume."""
+    req_mem_mb = int(req.mem_limit.rstrip("m"))
+    can_accept, deny_reason = check_can_accept_workload(requested_mem_mb=req_mem_mb)
+    if not can_accept:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=deny_reason,
+        )
+
     if req.image not in ALLOWED_IMAGES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
