@@ -1025,15 +1025,20 @@ def deploy_container(container_id: str, req: DeployRequest):
             "duration_ms": int((time.time() - t0) * 1000),
         }
 
-    # Immediately strip token from .git/config so it never persists on disk
-    try:
-        subprocess.run(
-            ["git", "-C", str(vol_root), "remote", "set-url", "origin", req.repo_url],
-            capture_output=True,
-            timeout=10,
-        )
-    except Exception:
-        pass
+    # Immediately strip token from cloned repo's .git/config (never walk up to framework .git)
+    if (vol_root / ".git").exists():
+        try:
+            subprocess.run(
+                ["git", "-C", str(vol_root), "remote", "set-url", "origin", req.repo_url],
+                capture_output=True,
+                timeout=10,
+                env={
+                    "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                    "GIT_CEILING_DIRECTORIES": str(vol_root.parent),
+                },
+            )
+        except Exception:
+            pass
 
     if proc.returncode != 0:
         err_out = sanitize_logs((proc.stderr or proc.stdout or "git clone failed").strip(), req.access_token)
