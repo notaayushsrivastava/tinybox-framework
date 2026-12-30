@@ -254,6 +254,10 @@ def get_volume_dir(container_name: str, create: bool = False) -> Path:
         raise HTTPException(status_code=400, detail="Invalid container volume path.")
     if create:
         vol.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(vol, 0o777)
+        except OSError:
+            pass
         readme = vol / "README.txt"
         if not any(vol.iterdir()):
             readme.write_text(
@@ -332,9 +336,9 @@ class ContainerConfigUpdateRequest(BaseModel):
 
 
 class DeployRequest(BaseModel):
-    repo_url: str = Field(..., min_length=10, max_length=300)
-    branch: str = Field(default="main", max_length=80)
-    access_token: Optional[str] = Field(default=None, max_length=300)
+    repo_url: str = Field(..., min_length=5, max_length=500)
+    branch: str = Field(default="main", max_length=120)
+    access_token: Optional[str] = Field(default=None, max_length=1000)
     should_start: bool = True
     env_overrides: Optional[Dict[str, str]] = None
 
@@ -570,6 +574,49 @@ def restart_container(container_id: str):
 
 
 
+def _wipe_volume_dir(vol_root: Path, remove_root: bool = False) -> None:
+    """
+    Completely removes all contents of a container volume directory (including
+    root-owned files created by processes inside the container) and optionally
+    removes the directory itself.
+    """
+    if not vol_root.exists():
+        return
+
+    # 1. Fast path: host-side removal
+    for child in list(vol_root.iterdir()):
+        try:
+            if child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child, ignore_errors=True)
+            else:
+                child.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    # 2. Fallback for root-owned files created inside containers (e.g. .packages)
+    if any(vol_root.iterdir()):
+        try:
+            client.containers.run(
+                image="alpine:latest",
+                command=["sh", "-c", "rm -rf /target/* /target/.[!.]* /target/..?*"],
+                volumes={str(vol_root): {"bind": "/target", "mode": "rw"}},
+                remove=True,
+                network_mode="none",
+                mem_limit="64m",
+                pids_limit=32,
+            )
+        except Exception:
+            pass
+
+    if remove_root:
+        try:
+            shutil.rmtree(vol_root, ignore_errors=True)
+            if vol_root.exists():
+                vol_root.rmdir()
+        except OSError:
+            pass
+
+
 @app.delete("/containers/{container_id}", dependencies=[Depends(verify_api_key)])
 def delete_container(container_id: str):
     container = get_managed_container(container_id)
@@ -579,8 +626,7 @@ def delete_container(container_id: str):
         container.remove(force=True)
         remove_expiry_cron(cid, clear_ledger=True)
         vol_dir = get_volume_dir(cname, create=False)
-        if vol_dir.exists():
-            shutil.rmtree(vol_dir, ignore_errors=True)
+        _wipe_volume_dir(vol_dir, remove_root=True)
         return {"id": container_id, "deleted": True}
     except APIError as exc:
         raise HTTPException(status_code=400, detail=str(exc.explanation or exc))
@@ -952,12 +998,8 @@ def deploy_container(container_id: str, req: DeployRequest):
     log_lines: List[str] = [f"[tinybox] Starting deploy for {cname} ({req.branch})"]
     vol_root = get_volume_dir(cname, create=True)
 
-    # Clear existing /app contents before fresh shallow clone
-    for child in list(vol_root.iterdir()):
-        if child.is_dir():
-            shutil.rmtree(child, ignore_errors=True)
-        else:
-            child.unlink(missing_ok=True)
+    # Clear existing /app contents (including root-owned files) before fresh shallow clone
+    _wipe_volume_dir(vol_root, remove_root=False)
 
     clone_url = req.repo_url
     if req.access_token and req.repo_url.startswith("https://"):
@@ -1024,6 +1066,23 @@ def deploy_container(container_id: str, req: DeployRequest):
         }
 
     log_lines.append(f"[tinybox] Cloned {req.repo_url}@{req.branch}")
+
+    # Ensure unprivileged cap_drop=["ALL"] build/runtime containers can write inside /app
+    try:
+        os.chmod(vol_root, 0o777)
+        for r, dirs, files in os.walk(vol_root):
+            for d in dirs:
+                try:
+                    os.chmod(os.path.join(r, d), 0o777)
+                except OSError:
+                    pass
+            for f in files:
+                try:
+                    os.chmod(os.path.join(r, f), 0o666)
+                except OSError:
+                    pass
+    except OSError:
+        pass
 
     # Parse optional tinybox.json
     tb_config: Dict[str, Any] = {}

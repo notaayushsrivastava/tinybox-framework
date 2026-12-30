@@ -1,4 +1,4 @@
-FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+FROM nvidia/cuda:12.2.2-runtime-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 RUN pip install --upgrade pip && \
-    pip install --index-url https://download.pytorch.org/whl/cu124 torch torchvision torchaudio && \
+    pip install --index-url https://download.pytorch.org/whl/cu121 torch torchvision torchaudio && \
     pip install faster-whisper numpy
 
 RUN mkdir -p /output /workspace && chmod 777 /output /workspace
