@@ -170,6 +170,23 @@ def create_ephemeral_tasks_router(
     input_root.mkdir(parents=True, exist_ok=True)
     output_root.mkdir(parents=True, exist_ok=True)
 
+    def _remove_dir_root_safe(target_dir: Path) -> None:
+        shutil.rmtree(target_dir, ignore_errors=True)
+        if target_dir.exists():
+            try:
+                docker_client.containers.run(
+                    image="alpine:latest",
+                    command=["sh", "-c", "rm -rf /target/* /target/.[!.]* /target/..?*"],
+                    volumes={str(target_dir): {"bind": "/target", "mode": "rw"}},
+                    remove=True,
+                    network_mode="none",
+                    mem_limit="64m",
+                    pids_limit=32,
+                )
+            except Exception:
+                pass
+            shutil.rmtree(target_dir, ignore_errors=True)
+
     def _cleanup_expired_outputs() -> None:
         cutoff = time.time() - TASK_OUTPUT_RETENTION_SEC
         if not output_root.exists():
@@ -181,7 +198,7 @@ def create_ephemeral_tasks_router(
                 continue
             try:
                 if entry.stat().st_mtime < cutoff:
-                    shutil.rmtree(entry, ignore_errors=True)
+                    _remove_dir_root_safe(entry)
             except OSError:
                 pass
 
@@ -378,9 +395,24 @@ def create_ephemeral_tasks_router(
             if (input_dir / "input.json").exists():
                 volumes[str(input_dir / "input.json")] = {"bind": "/input.json", "mode": "ro"}
 
+            # Ensure staged /input files are world-readable inside cap_drop=["ALL"] containers
+            try:
+                os.chmod(input_dir, 0o755)
+                for r, dirs, files in os.walk(input_dir):
+                    for d in dirs:
+                        os.chmod(os.path.join(r, d), 0o755)
+                    for f in files:
+                        os.chmod(os.path.join(r, f), 0o644)
+            except OSError:
+                pass
+
             if "artifacts:write" in scopes:
                 output_dir = _safe_task_dir(output_root, req.task_id)
                 output_dir.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.chmod(output_dir, 0o777)
+                except OSError:
+                    pass
                 volumes[str(output_dir)] = {"bind": "/output", "mode": "rw"}
 
             network_mode = "bridge" if "network:internet" in scopes else "none"

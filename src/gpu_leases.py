@@ -149,6 +149,23 @@ def create_gpu_router(
     )
     output_root.mkdir(parents=True, exist_ok=True)
 
+    def _remove_dir_root_safe(target_dir: Path) -> None:
+        shutil.rmtree(target_dir, ignore_errors=True)
+        if target_dir.exists():
+            try:
+                docker_client.containers.run(
+                    image="alpine:latest",
+                    command=["sh", "-c", "rm -rf /target/* /target/.[!.]* /target/..?*"],
+                    volumes={str(target_dir): {"bind": "/target", "mode": "rw"}},
+                    remove=True,
+                    network_mode="none",
+                    mem_limit="64m",
+                    pids_limit=32,
+                )
+            except Exception:
+                pass
+            shutil.rmtree(target_dir, ignore_errors=True)
+
     def _cleanup_expired_outputs() -> None:
         cutoff = time.time() - GPU_OUTPUT_RETENTION_SEC
         if not output_root.exists():
@@ -161,7 +178,7 @@ def create_gpu_router(
                 continue
             try:
                 if entry.stat().st_mtime < cutoff:
-                    shutil.rmtree(entry, ignore_errors=True)
+                    _remove_dir_root_safe(entry)
             except OSError:
                 pass
 
@@ -293,6 +310,10 @@ def create_gpu_router(
             _cleanup_expired_outputs()
             output_dir = _safe_lease_dir(output_root, req.lease_id)
             output_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(output_dir, 0o777)
+            except OSError:
+                pass
             expires_at = time.time() + duration
 
             container = docker_client.containers.run(
